@@ -999,7 +999,7 @@ if ( ! class_exists( 'WPCleverWoosg' ) ) {
                 if ( isset( $_REQUEST['woosg_ids'] ) ) {
                     // Use wp_strip_all_tags instead of sanitize_text_field to preserve URL-encoded JSON characters (e.g. %7B, %22) in the ids string.
                     $woosg_ids = is_array( $_REQUEST['woosg_ids'] ) ? map_deep( wp_unslash( $_REQUEST['woosg_ids'] ), 'wp_strip_all_tags' ) : wp_strip_all_tags( wp_unslash( $_REQUEST['woosg_ids'] ) );
-                    $items     = self::get_items( $woosg_ids, $product ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+                    $items     = self::filter_submitted_items( self::get_items( $woosg_ids, $product ), $product ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
                 }
 
                 if ( empty( $items ) ) {
@@ -1031,18 +1031,83 @@ if ( ! class_exists( 'WPCleverWoosg' ) ) {
             return $passed;
         }
 
+        /**
+         * Keep only submitted items that are configured for the grouped product and have a valid quantity.
+         *
+         * @param array                   $items   Items parsed from the request.
+         * @param WC_Product_Woosg|object $product Grouped product.
+         *
+         * @return array
+         */
+        function filter_submitted_items( $items, $product ) {
+            $valid   = [];
+            $allowed = [];
+
+            if ( ! is_object( $product ) || ! method_exists( $product, 'get_items' ) ) {
+                return $valid;
+            }
+
+            foreach ( (array) $product->get_items() as $configured ) {
+                if ( ! empty( $configured['id'] ) ) {
+                    $allowed[ absint( $configured['id'] ) ] = true;
+                }
+            }
+
+            foreach ( (array) $items as $item ) {
+                if ( ! is_array( $item ) ) {
+                    continue;
+                }
+
+                $item_id  = absint( $item['id'] ?? 0 );
+                $item_qty = wc_stock_amount( $item['qty'] ?? 0 );
+
+                if ( ! $item_id || ( $item_qty <= 0 ) ) {
+                    continue;
+                }
+
+                $is_allowed = isset( $allowed[ $item_id ] );
+
+                if ( ! $is_allowed ) {
+                    // a variation is allowed when its parent is configured
+                    $item_product = wc_get_product( $item_id );
+
+                    if ( $item_product && $item_product->is_type( 'variation' ) ) {
+                        $is_allowed = isset( $allowed[ $item_product->get_parent_id() ] );
+                    }
+                }
+
+                if ( ! $is_allowed ) {
+                    continue;
+                }
+
+                $item['id']    = $item_id;
+                $item['qty']   = $item_qty;
+                $item['attrs'] = isset( $item['attrs'] ) ? (array) $item['attrs'] : [];
+                $valid[]       = $item;
+            }
+
+            return $valid;
+        }
+
         function add_cart_item_data( $cart_item_data, $product_id ) {
             $item_product = wc_get_product( $product_id );
 
             if ( $item_product && $item_product->is_type( 'woosg' ) && ( $ids = get_post_meta( $product_id, 'woosg_ids', true ) ) ) {
                 // make sure that is grouped
-                if ( isset( $_REQUEST['woosg_ids'] ) ) {
+                $submitted = isset( $_REQUEST['woosg_ids'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+
+                if ( $submitted ) {
                     // Use wp_strip_all_tags instead of sanitize_text_field to preserve URL-encoded JSON characters (e.g. %7B, %22) in the ids string.
                     $ids = is_array( $_REQUEST['woosg_ids'] ) ? map_deep( wp_unslash( $_REQUEST['woosg_ids'] ), 'wp_strip_all_tags' ) : wp_strip_all_tags( wp_unslash( $_REQUEST['woosg_ids'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
                     unset( $_REQUEST['woosg_ids'] );
                 }
 
                 $ids = WPCleverWoosg_Helper()::clean_ids( $ids );
+
+                if ( $submitted ) {
+                    // only keep items that belong to the configured grouped product, with valid quantities
+                    $ids = self::filter_submitted_items( self::get_items( $ids, $item_product ), $item_product );
+                }
 
                 if ( ! empty( $ids ) ) {
                     $cart_item_data['woosg_ids'] = $ids;
@@ -1057,7 +1122,7 @@ if ( ! class_exists( 'WPCleverWoosg' ) ) {
                 if ( $items = self::get_items( $cart_item_data['woosg_ids'], $product_id ) ) {
                     foreach ( $items as $item ) {
                         $item_id           = $item['id'];
-                        $item_qty          = $item['qty'];
+                        $item_qty          = wc_stock_amount( $item['qty'] );
                         $item_variation    = $item['attrs'];
                         $item_variation_id = 0;
                         $item_product      = wc_get_product( $item_id );
