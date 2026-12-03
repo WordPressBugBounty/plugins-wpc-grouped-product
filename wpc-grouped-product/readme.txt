@@ -3,7 +3,7 @@ Contributors: wpclever
 Donate link: https://wpclever.net
 Tags: woocommerce, wpc, group, grouped, kits
 Tested up to: 7.1
-Stable tag: 5.3.5
+Stable tag: 5.3.6
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -92,8 +92,13 @@ Please try other plugins from us:
 
 == Changelog ==
 
-= 5.3.5 =
+= 5.3.6 =
 * Updated: Optimized the code
+* Updated: Compatible with WP 7.1 & Woo 11.3
+
+= 5.3.5 =
+* Fixed: Security issue where items submitted when adding to cart were not validated against the products configured for the grouped product
+* Fixed: Item quantities are now cast to valid stock amounts and must be greater than zero
 
 = 5.3.4 =
 * Fixed: Minor CSS/JS issues in the backend
